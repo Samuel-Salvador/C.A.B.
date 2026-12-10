@@ -1,0 +1,91 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 230 22% 10%;
+    --foreground: 0 0% 98%;
+    --card: 230 22% 13%;
+    --card-foreground: 0 0% 98%;
+    --popover: 230 22% 12%;
+    --popover-foreground: 0 0% 98%;
+    --primary: 346.8 77.2% 49.8%;
+    --primary-foreground: 355.7 100% 97.3%;
+    --secondary: 230 16% 18%;
+    --secondary-foreground: 0 0% 98%;
+    --muted: 230 16% 18%;
+    --muted-foreground: 230 10% 65%;
+    --accent: 230 16% 20%;
+    --accent-foreground: 0 0% 98%;
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 230 16% 20%;
+    --input: 230 16% 18%;
+    --ring: 346.8 77.2% 49.8%;
+    --radius: 0.85rem;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #13151f;
+  color: #f4f4f5;
+  font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Textured Slate Background: Subtle Dot Matrix + Soft Ambient Lighting + SVG Grain */
+.app-textured-bg {
+  background-color: #13151f;
+  background-image:
+    radial-gradient(ellipse 85% 55% at 50% -10%, rgba(225, 29, 72, 0.14), transparent 70%),
+    radial-gradient(ellipse 60% 45% at 85% 105%, rgba(124, 58, 237, 0.10), transparent 70%),
+    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(180deg, #161925 0%, #11131c 100%);
+  background-size: 100% 100%, 100% 100%, 22px 22px, 100% 100%;
+  background-position: 0 0, 0 0, 0 0, 0 0;
+}
+
+/* Modern Web Guidance: Validate input only after user interaction */
+input.yt-url-input:user-invalid {
+  border-color: rgba(244, 63, 94, 0.8);
+  background-color: rgba(244, 63, 94, 0.06);
+}
+
+input.yt-url-input:user-valid {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+/* Custom Sleek Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
