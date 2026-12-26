@@ -25,13 +25,16 @@ import (
 const maxConcurrentDownloads = 3
 
 type App struct {
-	ctx       context.Context
-	mu        sync.Mutex
-	engineMu  sync.Mutex
-	queue     []*QueueItem
-	cancels   map[string]context.CancelFunc
-	workerSem chan struct{}
-	idCounter int64
+	ctx             context.Context
+	mu              sync.Mutex
+	engineMu        sync.Mutex
+	vmMu            sync.Mutex
+	vmCancel        context.CancelFunc
+	lastYtDlpUpdate time.Time
+	queue           []*QueueItem
+	cancels         map[string]context.CancelFunc
+	workerSem       chan struct{}
+	idCounter       int64
 }
 
 type VideoInfo struct {
@@ -105,18 +108,18 @@ func getAppBinDir() string {
 		home, _ := os.UserHomeDir()
 		localAppData = filepath.Join(home, "AppData", "Local")
 	}
-	dir := filepath.Join(localAppData, "BaixadorYoutube", "bin")
+	dir := filepath.Join(localAppData, "cab-app", "bin")
 	_ = os.MkdirAll(dir, 0755)
 	return dir
 }
 
-// getDefaultDownloadDir dynamically resolves the current OS user's Downloads\PulseTube directory.
+// getDefaultDownloadDir dynamically resolves the current OS user's Downloads\C.A.B App directory.
 func getDefaultDownloadDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return "."
 	}
-	downloadsDir := filepath.Join(home, "Downloads", "PulseTube")
+	downloadsDir := filepath.Join(home, "Downloads", "C.A.B. App")
 	_ = os.MkdirAll(downloadsDir, 0755)
 	return downloadsDir
 }
@@ -202,7 +205,7 @@ func downloadFfmpegToDir(binDir string) error {
 	}
 	defer resp.Body.Close()
 
-	tmpZip, err := os.CreateTemp("", "pulsetube-ffmpeg-*.zip")
+	tmpZip, err := os.CreateTemp("", "cab-app-ffmpeg-*.zip")
 	if err != nil {
 		return err
 	}
@@ -285,6 +288,62 @@ func (a *App) OpenFolder(targetPath string) error {
 	return cmd.Start()
 }
 
+// updateYtDlp downloads the latest yt-dlp binary (or runs yt-dlp -U) with a 2-minute cooldown.
+func (a *App) updateYtDlp() (bool, error) {
+	a.engineMu.Lock()
+	defer a.engineMu.Unlock()
+
+	// Avoid repeated update attempts within 2 minutes (e.g., if the user is offline).
+	if !a.lastYtDlpUpdate.IsZero() && time.Since(a.lastYtDlpUpdate) < 2*time.Minute {
+		return false, nil
+	}
+	a.lastYtDlpUpdate = time.Now()
+
+	status := a.GetEngineStatus()
+	binDir := getAppBinDir()
+	target := status.YtDlpPath
+	if target == "" {
+		target = filepath.Join(binDir, "yt-dlp.exe")
+	} else {
+		// Try built-in self-update first.
+		cmd := exec.Command(target, "-U")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		if err := cmd.Run(); err == nil {
+			return true, nil
+		}
+	}
+
+	// Fallback: download the latest binary to a temp file and replace.
+	tmpTarget := target + ".new"
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Get("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe")
+	if err != nil {
+		return false, fmt.Errorf("falha ao baixar atualização do yt-dlp: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return false, fmt.Errorf("falha ao atualizar yt-dlp (status %d)", resp.StatusCode)
+	}
+
+	out, err := os.Create(tmpTarget)
+	if err != nil {
+		return false, err
+	}
+	_, err = io.Copy(out, resp.Body)
+	out.Close()
+	if err != nil {
+		_ = os.Remove(tmpTarget)
+		return false, err
+	}
+
+	if err := os.Rename(tmpTarget, target); err != nil {
+		_ = os.Remove(tmpTarget)
+		return false, err
+	}
+	return true, nil
+}
+
 // FetchVideoInfo retrieves metadata for a YouTube URL without downloading the media.
 func (a *App) FetchVideoInfo(url string) (*VideoInfo, error) {
 	url = strings.TrimSpace(url)
@@ -292,6 +351,20 @@ func (a *App) FetchVideoInfo(url string) (*VideoInfo, error) {
 		return nil, errors.New("informe uma URL válida do YouTube")
 	}
 
+	info, err := a.fetchVideoInfoOnce(url)
+	if err != nil {
+		// Fail-proof: try updating yt-dlp once and retry fetching metadata.
+		if updated, _ := a.updateYtDlp(); updated {
+			if retryInfo, retryErr := a.fetchVideoInfoOnce(url); retryErr == nil {
+				return retryInfo, nil
+			}
+		}
+		return nil, err
+	}
+	return info, nil
+}
+
+func (a *App) fetchVideoInfoOnce(url string) (*VideoInfo, error) {
 	status, err := a.EnsureEngine()
 	if err != nil || status.YtDlpPath == "" {
 		return nil, errors.New("o motor yt-dlp não foi encontrado")
@@ -564,106 +637,110 @@ func (a *App) processQueueItem(item *QueueItem) {
 		itemURL,
 	)
 
-	cmd := exec.CommandContext(ctx, status.YtDlpPath, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-
-	stdoutPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		a.failItem(item, err.Error())
-		return
-	}
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		a.failItem(item, err.Error())
-		return
-	}
-
-	if err := cmd.Start(); err != nil {
-		a.failItem(item, fmt.Sprintf("Erro ao iniciar o download: %v", err))
-		return
-	}
-
 	var finalFilePath string
 	var lastErrorLine string
-	var wg sync.WaitGroup
-	wg.Add(2)
+	runAttempt := func() (error, string, string) {
+		cmd := exec.CommandContext(ctx, status.YtDlpPath, args...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 
-	parseLine := func(line string) {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			return
+		stdoutPipe, err := cmd.StdoutPipe()
+		if err != nil {
+			return err, "", err.Error()
+		}
+		stderrPipe, err := cmd.StderrPipe()
+		if err != nil {
+			return err, "", err.Error()
 		}
 
-		if strings.HasPrefix(line, "FINAL_PATH:") {
-			finalFilePath = strings.TrimSpace(strings.TrimPrefix(line, "FINAL_PATH:"))
-			return
+		if err := cmd.Start(); err != nil {
+			return err, "", fmt.Sprintf("Erro ao iniciar o download: %v", err)
 		}
 
-		if matches := progressRegex.FindStringSubmatch(line); len(matches) == 4 {
-			pct, _ := strconv.ParseFloat(matches[1], 64)
-			a.mu.Lock()
-			item.Status = "downloading"
-			item.Percent = pct
-			item.Speed = matches[2]
-			item.ETA = matches[3]
-			item.Detail = fmt.Sprintf("Baixando (%.1f%%)", pct)
-			a.mu.Unlock()
-			a.emitItemUpdate(item)
-			return
-		}
+		var attemptFinalPath string
+		var attemptErrorLine string
+		var wg sync.WaitGroup
+		wg.Add(2)
 
-		if matches := percentOnlyRegex.FindStringSubmatch(line); len(matches) == 2 {
-			pct, _ := strconv.ParseFloat(matches[1], 64)
-			a.mu.Lock()
-			item.Status = "downloading"
-			item.Percent = pct
-			item.Detail = fmt.Sprintf("Baixando (%.1f%%)", pct)
-			a.mu.Unlock()
-			a.emitItemUpdate(item)
-			return
-		}
-
-		if strings.Contains(line, "[ExtractAudio]") || strings.Contains(line, "[Merger]") || strings.Contains(line, "[Metadata]") {
-			detail := "Finalizando arquivo com FFmpeg..."
-			if format == "mp3" {
-				detail = "Convertendo para MP3..."
-			} else {
-				detail = "Mesclando vídeo e áudio em MP4..."
+		parseLine := func(line string) {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				return
 			}
-			a.mu.Lock()
-			item.Status = "converting"
-			item.Percent = 98
-			item.Speed = ""
-			item.ETA = ""
-			item.Detail = detail
-			a.mu.Unlock()
-			a.emitItemUpdate(item)
-			return
+
+			if strings.HasPrefix(line, "FINAL_PATH:") {
+				attemptFinalPath = strings.TrimSpace(strings.TrimPrefix(line, "FINAL_PATH:"))
+				return
+			}
+
+			if matches := progressRegex.FindStringSubmatch(line); len(matches) == 4 {
+				pct, _ := strconv.ParseFloat(matches[1], 64)
+				a.mu.Lock()
+				item.Status = "downloading"
+				item.Percent = pct
+				item.Speed = matches[2]
+				item.ETA = matches[3]
+				item.Detail = fmt.Sprintf("Baixando (%.1f%%)", pct)
+				a.mu.Unlock()
+				a.emitItemUpdate(item)
+				return
+			}
+
+			if matches := percentOnlyRegex.FindStringSubmatch(line); len(matches) == 2 {
+				pct, _ := strconv.ParseFloat(matches[1], 64)
+				a.mu.Lock()
+				item.Status = "downloading"
+				item.Percent = pct
+				item.Detail = fmt.Sprintf("Baixando (%.1f%%)", pct)
+				a.mu.Unlock()
+				a.emitItemUpdate(item)
+				return
+			}
+
+			if strings.Contains(line, "[ExtractAudio]") || strings.Contains(line, "[Merger]") || strings.Contains(line, "[Metadata]") {
+				detail := "Finalizando arquivo com FFmpeg..."
+				if format == "mp3" {
+					detail = "Convertendo para MP3..."
+				} else {
+					detail = "Mesclando vídeo e áudio em MP4..."
+				}
+				a.mu.Lock()
+				item.Status = "converting"
+				item.Percent = 98
+				item.Speed = ""
+				item.ETA = ""
+				item.Detail = detail
+				a.mu.Unlock()
+				a.emitItemUpdate(item)
+				return
+			}
+
+			if strings.HasPrefix(line, "ERROR:") {
+				attemptErrorLine = strings.TrimSpace(strings.TrimPrefix(line, "ERROR:"))
+			}
 		}
 
-		if strings.HasPrefix(line, "ERROR:") {
-			lastErrorLine = strings.TrimSpace(strings.TrimPrefix(line, "ERROR:"))
-		}
+		go func() {
+			defer wg.Done()
+			scanner := bufio.NewScanner(stdoutPipe)
+			for scanner.Scan() {
+				parseLine(scanner.Text())
+			}
+		}()
+
+		go func() {
+			defer wg.Done()
+			scanner := bufio.NewScanner(stderrPipe)
+			for scanner.Scan() {
+				parseLine(scanner.Text())
+			}
+		}()
+
+		wg.Wait()
+		waitErr := cmd.Wait()
+		return waitErr, attemptFinalPath, attemptErrorLine
 	}
 
-	go func() {
-		defer wg.Done()
-		scanner := bufio.NewScanner(stdoutPipe)
-		for scanner.Scan() {
-			parseLine(scanner.Text())
-		}
-	}()
-
-	go func() {
-		defer wg.Done()
-		scanner := bufio.NewScanner(stderrPipe)
-		for scanner.Scan() {
-			parseLine(scanner.Text())
-		}
-	}()
-
-	wg.Wait()
-	err = cmd.Wait()
+	err, finalFilePath, lastErrorLine = runAttempt()
 
 	if ctx.Err() == context.Canceled {
 		a.mu.Lock()
@@ -675,6 +752,41 @@ func (a *App) processQueueItem(item *QueueItem) {
 		a.mu.Unlock()
 		a.emitItemUpdate(item)
 		return
+	}
+
+	// Fail-proof YouTube download: if first attempt fails, update yt-dlp and retry once automatically.
+	if err != nil {
+		a.mu.Lock()
+		item.Status = "fetching"
+		item.Percent = 5
+		item.Speed = ""
+		item.ETA = ""
+		item.Detail = "Atualizando motor e tentando novamente..."
+		a.mu.Unlock()
+		a.emitItemUpdate(item)
+
+		if _, updErr := a.updateYtDlp(); updErr == nil && ctx.Err() == nil {
+			status = a.GetEngineStatus()
+			retryErr, retryPath, retryErrLine := runAttempt()
+			if ctx.Err() == context.Canceled {
+				a.mu.Lock()
+				item.Status = "cancelled"
+				item.Percent = 0
+				item.Speed = ""
+				item.ETA = ""
+				item.Detail = "Download cancelado."
+				a.mu.Unlock()
+				a.emitItemUpdate(item)
+				return
+			}
+			err = retryErr
+			if retryErr == nil {
+				finalFilePath = retryPath
+				lastErrorLine = ""
+			} else if retryErrLine != "" {
+				lastErrorLine = retryErrLine
+			}
+		}
 	}
 
 	if err != nil {

@@ -43,10 +43,31 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
+  color-scheme: dark;
   background-color: #13151f;
   color: #f4f4f5;
-  font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  font-family: "Outfit", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Custom frameless title bar drag regions */
+.titlebar-drag {
+  --wails-draggable: drag;
+}
+
+.titlebar-nodrag {
+  --wails-draggable: no-drag;
+}
+
+/* Hide native bright spin buttons on number inputs */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
 }
 
 /* Textured Slate Background: Subtle Dot Matrix + Soft Ambient Lighting + SVG Grain */

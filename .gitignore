@@ -1,3 +1,7 @@
 build/bin
 node_modules
 frontend/dist
+.env
+.env.local
+baixador-youtube.exe
+*.exe~

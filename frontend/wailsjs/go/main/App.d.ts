@@ -4,6 +4,8 @@ import {main} from '../models';
 
 export function CancelQueueItem(arg1:string):Promise<void>;
 
+export function CancelVideoRender():Promise<void>;
+
 export function ClearCompleted():Promise<Array<main.QueueItem>>;
 
 export function EnqueueDownload(arg1:main.EnqueueRequest):Promise<main.QueueItem>;
@@ -14,12 +16,24 @@ export function FetchVideoInfo(arg1:string):Promise<main.VideoInfo>;
 
 export function GetEngineStatus():Promise<main.EngineStatus>;
 
+export function GetImageThumbnail(arg1:string):Promise<string>;
+
 export function GetQueue():Promise<Array<main.QueueItem>>;
 
 export function OpenFolder(arg1:string):Promise<void>;
 
 export function RemoveQueueItem(arg1:string):Promise<void>;
 
+export function RenderVideo(arg1:main.VideoMakerRequest):Promise<void>;
+
+export function ReportError(arg1:main.ErrorReportRequest):Promise<void>;
+
 export function RetryQueueItem(arg1:string):Promise<main.QueueItem>;
+
+export function SaveErrorReportToDesktop(arg1:main.ErrorReportRequest):Promise<string>;
+
+export function SelectAudioFile():Promise<string>;
+
+export function SelectImages():Promise<Array<string>>;
 
 export function SelectOutputDirectory(arg1:string):Promise<string>;

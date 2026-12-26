@@ -48,6 +48,24 @@ export namespace main {
 	        this.durationString = source["durationString"];
 	    }
 	}
+	export class ErrorReportRequest {
+	    source: string;
+	    userMessage: string;
+	    errorMessage: string;
+	    context: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ErrorReportRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.userMessage = source["userMessage"];
+	        this.errorMessage = source["errorMessage"];
+	        this.context = source["context"];
+	    }
+	}
 	export class QueueItem {
 	    id: string;
 	    url: string;
@@ -118,6 +136,30 @@ export namespace main {
 	        this.thumbnail = source["thumbnail"];
 	        this.viewCount = source["viewCount"];
 	        this.webpageUrl = source["webpageUrl"];
+	    }
+	}
+	export class VideoMakerRequest {
+	    images: string[];
+	    durationPerImage: number;
+	    aspectRatio: string;
+	    audioPath: string;
+	    loopAudio: boolean;
+	    outputDir: string;
+	    fileName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new VideoMakerRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.images = source["images"];
+	        this.durationPerImage = source["durationPerImage"];
+	        this.aspectRatio = source["aspectRatio"];
+	        this.audioPath = source["audioPath"];
+	        this.loopAudio = source["loopAudio"];
+	        this.outputDir = source["outputDir"];
+	        this.fileName = source["fileName"];
 	    }
 	}
 

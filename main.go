@@ -16,11 +16,12 @@ func main() {
 	app := NewApp()
 
 	err := wails.Run(&options.App{
-		Title:     "PulseTube",
+		Title:     "C.A.B App",
 		Width:     880,
 		Height:    680,
 		MinWidth:  680,
 		MinHeight: 520,
+		Frameless: true,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

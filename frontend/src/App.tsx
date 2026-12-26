@@ -11,12 +11,18 @@ import {
   RotateCcw,
   Folder,
   ExternalLink,
+  Film,
+  Download,
+  Bug,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
-import appIcon from "./assets/images/appicon.png"
+import { VideoMaker } from "@/components/VideoMaker"
+import { TitleBar } from "@/components/TitleBar"
+import { ErrorReportModal, ErrorReportTarget } from "@/components/ErrorReportModal"
+import headerLogo from "./assets/images/cab-header-logo-crop.png"
 import { EventsOn, EventsOff } from "../wailsjs/runtime/runtime"
 import {
   GetEngineStatus,
@@ -88,6 +94,8 @@ export function App() {
 
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [filter, setFilter] = useState<"all" | "active" | "completed">("all")
+  const [activeTab, setActiveTab] = useState<"downloader" | "videomaker">("downloader")
+  const [reportTarget, setReportTarget] = useState<ErrorReportTarget | null>(null)
 
   const inputRef = useRef<HTMLInputElement>(null)
   const activeFetchUrlRef = useRef<string>("")
@@ -255,9 +263,9 @@ export function App() {
     return true
   })
 
-  // Format folder path relative to the current OS user's directory (e.g. ~\Downloads\PulseTube)
+  // Format folder path relative to the current OS user's directory (e.g. ~\Downloads\C.A.B. App)
   function formatUserPath(fullPath: string) {
-    if (!fullPath) return "~\\Downloads\\PulseTube"
+    if (!fullPath) return "~\\Downloads\\C.A.B. App"
     if (
       userHomeDir &&
       fullPath.toLowerCase().startsWith(userHomeDir.toLowerCase())
@@ -269,19 +277,26 @@ export function App() {
   }
 
   return (
-    <div className="app-textured-bg min-h-screen w-full text-zinc-100 flex flex-col">
-      <div className="mx-auto w-full max-w-3xl flex-1 px-6 py-8 flex flex-col gap-6">
+    <div className="app-textured-bg h-screen w-full text-zinc-100 flex flex-col overflow-hidden">
+      <TitleBar
+        onReportError={() =>
+          setReportTarget({
+            source: activeTab === "videomaker" ? "Video Maker" : "Downloader",
+            errorMessage: errorMessage || "",
+            context: activeTab === "downloader" && url ? `URL atual: ${url}` : "",
+          })
+        }
+      />
+      <div className="flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-3xl px-6 py-6 flex flex-col gap-6">
         {/* Clean Minimalist Header */}
         <header className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center">
             <img
-              src={appIcon}
-              alt="PulseTube"
-              className="h-8 w-8 rounded-lg object-contain shadow-md"
+              src={headerLogo}
+              alt="C.A.B. App"
+              className="h-14 w-auto object-contain select-none pointer-events-none mix-blend-lighten"
             />
-            <span className="text-base font-semibold tracking-tight text-zinc-100">
-              PulseTube
-            </span>
           </div>
 
           {/* Intuitive Open Downloads Folder + Change Folder Controls */}
@@ -309,6 +324,48 @@ export function App() {
           </div>
         </header>
 
+        {/* Top Navigation Tabs */}
+        <nav className="inline-flex self-start rounded-lg border border-white/10 bg-[#1a1d29]/85 p-1 backdrop-blur-md shadow-sm">
+          <button
+            type="button"
+            onClick={() => setActiveTab("downloader")}
+            className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-all ${
+              activeTab === "downloader"
+                ? "bg-rose-600 text-white shadow-sm"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Download className="h-3.5 w-3.5" />
+            Downloader
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("videomaker")}
+            className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-all ${
+              activeTab === "videomaker"
+                ? "bg-rose-600 text-white shadow-sm"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Film className="h-3.5 w-3.5" />
+            Video Maker
+          </button>
+        </nav>
+
+        {activeTab === "videomaker" ? (
+          <VideoMaker
+            outputDir={outputDir}
+            formatUserPath={formatUserPath}
+            onReportError={(errMsg, ctx) =>
+              setReportTarget({
+                source: "Video Maker",
+                errorMessage: errMsg,
+                context: ctx,
+              })
+            }
+          />
+        ) : (
+        <>
         {/* Unified Composer Surface */}
         <section className="rounded-xl border border-white/10 bg-[#1a1d29]/85 backdrop-blur-md p-4 space-y-3 shadow-xl shadow-black/25">
           <form onSubmit={handleEnqueue} className="space-y-3" noValidate>
@@ -683,6 +740,25 @@ export function App() {
                           </Button>
                         )}
 
+                        {item.status === "error" && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() =>
+                              setReportTarget({
+                                source: "Downloader",
+                                errorMessage: item.errorMessage || item.detail,
+                                context: `URL: ${item.url} | Formato: ${item.format.toUpperCase()} (${item.qualityLabel || item.quality})`,
+                              })
+                            }
+                            title="Reportar este erro"
+                            className="text-rose-400/80 hover:bg-rose-500/15 hover:text-rose-300"
+                          >
+                            <Bug className="h-4 w-4" />
+                          </Button>
+                        )}
+
                         {!isActive && (
                           <Button
                             type="button"
@@ -715,7 +791,14 @@ export function App() {
             </div>
           )}
         </section>
+        </>
+        )}
       </div>
+      </div>
+      <ErrorReportModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+      />
     </div>
   )
 }

@@ -6,6 +6,10 @@ export function CancelQueueItem(arg1) {
   return window['go']['main']['App']['CancelQueueItem'](arg1);
 }
 
+export function CancelVideoRender() {
+  return window['go']['main']['App']['CancelVideoRender']();
+}
+
 export function ClearCompleted() {
   return window['go']['main']['App']['ClearCompleted']();
 }
@@ -26,6 +30,10 @@ export function GetEngineStatus() {
   return window['go']['main']['App']['GetEngineStatus']();
 }
 
+export function GetImageThumbnail(arg1) {
+  return window['go']['main']['App']['GetImageThumbnail'](arg1);
+}
+
 export function GetQueue() {
   return window['go']['main']['App']['GetQueue']();
 }
@@ -38,8 +46,28 @@ export function RemoveQueueItem(arg1) {
   return window['go']['main']['App']['RemoveQueueItem'](arg1);
 }
 
+export function RenderVideo(arg1) {
+  return window['go']['main']['App']['RenderVideo'](arg1);
+}
+
+export function ReportError(arg1) {
+  return window['go']['main']['App']['ReportError'](arg1);
+}
+
 export function RetryQueueItem(arg1) {
   return window['go']['main']['App']['RetryQueueItem'](arg1);
+}
+
+export function SaveErrorReportToDesktop(arg1) {
+  return window['go']['main']['App']['SaveErrorReportToDesktop'](arg1);
+}
+
+export function SelectAudioFile() {
+  return window['go']['main']['App']['SelectAudioFile']();
+}
+
+export function SelectImages() {
+  return window['go']['main']['App']['SelectImages']();
 }
 
 export function SelectOutputDirectory(arg1) {
